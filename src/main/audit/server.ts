@@ -25,7 +25,7 @@ const flatHeaders = (req: IncomingMessage): Record<string, string> =>
       .map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])
   )
 
-export async function startAudit(opts: { stun?: boolean; timeoutMs?: number } = {}): Promise<AuditSession> {
+export async function startAudit(opts: { stun?: boolean; timeoutMs?: number; simulated?: Record<string, string> } = {}): Promise<AuditSession> {
   const token = randomBytes(24).toString('hex')
   let pageHeaders: Record<string, string> = {}
   let settle!: (r: AuditResult) => void
@@ -62,6 +62,9 @@ export async function startAudit(opts: { stun?: boolean; timeoutMs?: number } = 
     if (req.method === 'GET' && url.pathname === '/') {
       pageHeaders = flatHeaders(req)
       return void res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8' }).end(AUDIT_HTML)
+    }
+    if (req.method === 'GET' && url.pathname === '/meta') {
+      return void res.writeHead(200, { ...base, 'Content-Type': 'application/json' }).end(JSON.stringify({ simulated: opts.simulated ?? {} }))
     }
     if (req.method === 'POST' && url.pathname === '/result') {
       let body = ''

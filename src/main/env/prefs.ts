@@ -1,5 +1,5 @@
 /** Validation of environment settings and their translation into Chromium preferences. */
-import { DEFAULT_ENV_CONFIG, type EnvConfig } from '../../shared/types'
+import { DATA_TYPES, DEFAULT_ENV_CONFIG, type DataType, type EnvConfig } from '../../shared/types'
 
 type Obj = Record<string, any>
 
@@ -7,6 +7,9 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback
+
+export const sanitizeDataTypes = (v: unknown): DataType[] =>
+  DATA_TYPES.filter((t) => Array.isArray(v) && v.includes(t))
 
 /** Coerces untrusted input into a valid config, rejecting values that could inject arguments. */
 export function sanitizeConfig(input: Partial<EnvConfig> | undefined): EnvConfig {
@@ -20,7 +23,8 @@ export function sanitizeConfig(input: Partial<EnvConfig> | undefined): EnvConfig
   const out: EnvConfig = {
     channel: oneOf(c.channel, ['chrome', 'msedge'] as const, 'chrome'),
     blockThirdPartyCookies: Boolean(c.blockThirdPartyCookies),
-    clearCookiesOnExit: Boolean(c.clearCookiesOnExit),
+    clearOnExit: sanitizeDataTypes(c.clearOnExit),
+    blockAdTracking: Boolean(c.blockAdTracking),
     doNotTrack: Boolean(c.doNotTrack),
     webrtcPolicy: oneOf(c.webrtcPolicy, ['default', 'default_public_interface_only', 'default_public_and_private_interfaces', 'disable_non_proxied_udp'] as const, 'default_public_interface_only'),
     geolocationPermission: perm(c.geolocationPermission),
@@ -57,17 +61,25 @@ function assign(target: Obj, path: string, value: unknown): void {
 }
 
 /** Merges privacy settings into the profile's Preferences document. */
-export function applyPreferences(existing: Obj, c: EnvConfig): Obj {
+export function applyPreferences(existing: Obj, c: EnvConfig, downloadsDir?: string): Obj {
   const prefs = structuredClone(existing)
   const perm = (v: 'ask' | 'block') => (v === 'block' ? 2 : 3)
   assign(prefs, 'enable_do_not_track', c.doNotTrack)
   assign(prefs, 'webrtc.ip_handling_policy', c.webrtcPolicy)
   assign(prefs, 'profile.cookie_controls_mode', c.blockThirdPartyCookies ? 1 : 0)
-  assign(prefs, 'profile.default_content_setting_values.cookies', c.clearCookiesOnExit ? 4 : 1)
+  assign(prefs, 'profile.default_content_setting_values.cookies', c.clearOnExit.includes('cookies') ? 4 : 1)
   assign(prefs, 'profile.default_content_setting_values.geolocation', perm(c.geolocationPermission))
   assign(prefs, 'profile.default_content_setting_values.media_stream_camera', perm(c.cameraPermission))
   assign(prefs, 'profile.default_content_setting_values.media_stream_mic', perm(c.microphonePermission))
   assign(prefs, 'profile.default_content_setting_values.notifications', perm(c.notificationPermission))
+  // Chrome's ad-measurement APIs. Edge ignores these keys.
+  for (const api of ['topics_enabled', 'fledge_enabled', 'ad_measurement_enabled']) {
+    assign(prefs, `privacy_sandbox.m1.${api}`, !c.blockAdTracking)
+  }
+  if (downloadsDir) {
+    assign(prefs, 'download.default_directory', downloadsDir)
+    assign(prefs, 'savefile.default_directory', downloadsDir)
+  }
   return prefs
 }
 

@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type 
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { API_METHODS, type Api } from '../shared/types'
+import { API_METHODS, DATA_LABELS, type Api } from '../shared/types'
+import { sanitizeDataTypes } from './env/prefs'
 import { Core } from './core'
 import { SETTINGS_URIS } from './privacy'
 import type { Cipher } from './store/db'
@@ -63,15 +64,17 @@ function handlers(): Api {
       if (!(await confirm(`${connect ? 'Connect' : 'Disconnect'} VPN "${name}"?`, 'This changes how all traffic on this computer is routed.', connect ? 'Connect' : 'Disconnect'))) return 'Cancelled'
       return core.vpnToggle(name, connect)
     },
-    envReset: async (id) => {
+    envReset: async (id, types) => {
       const env = await core.envs.get(id)
-      if (!(await confirm(`Reset "${env.name}"?`, 'All cookies, cache, storage, history and site permissions in this environment will be permanently deleted.', 'Reset'))) return false
-      await core.resetEnvironment(id)
+      const selected = sanitizeDataTypes(types)
+      if (!selected.length) throw new Error('Select at least one kind of data to clear')
+      if (!(await confirm(`Clear data in "${env.name}"?`, `This permanently deletes: ${selected.map((t) => DATA_LABELS[t]).join(', ')}.`, 'Clear'))) return false
+      await core.resetEnvironment(id, selected)
       return true
     },
     envDelete: async (id) => {
       const env = await core.envs.get(id)
-      if (!(await confirm(`Delete "${env.name}"?`, 'The environment and all of its browser data will be permanently deleted.', 'Delete'))) return false
+      if (!(await confirm(`Delete "${env.name}"?`, 'The profile, all of its browser data and its downloaded files will be permanently deleted.', 'Delete'))) return false
       await core.deleteEnvironment(id)
       return true
     },

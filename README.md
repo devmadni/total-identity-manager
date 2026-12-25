@@ -4,7 +4,13 @@ A Windows desktop app that shows what your device and browser reveal about you, 
 
 Everything is stored on your own computer. Services on the internet are contacted only if you turn that on.
 
-> **Project status: not yet tested.** The source passed a type check and a production build once. A few small edits followed that build. The app has not been launched, no scan or browser audit has been run, and no test has been run. See [First run checklist](#first-run-checklist).
+> **Project status: partly tested.** The type check, production build and 17 unit tests pass. The browser isolation, integration and end-to-end tests have not completed, and the app has not been launched. See [First run checklist](#first-run-checklist).
+
+## New Clean Profile
+
+**Dashboard → + New Clean Profile** creates an empty browser profile with its own folder and downloads directory, checks that it holds no browsing data, and offers **Launch browser**. Each profile can be launched, closed, renamed, reset (by data type), deleted, or duplicated as settings only. Cookies and site permissions can be removed one by one while the profile is closed. **Run privacy test** shows actual and simulated values side by side.
+
+A clean profile has no saved data. Websites can still see your IP address and hardware-based signals. Edge tracking prevention cannot be set per profile by this app.
 
 ## Contents
 
@@ -134,7 +140,8 @@ Each environment has its own profile folder, so cookies, cache, local storage, I
 |---|---|
 | Browser | Chrome |
 | Block third-party cookies | On |
-| Clear cookies on exit | Off |
+| Clear on exit (choose data types) | Nothing |
+| Turn off Chrome ad tracking APIs | On |
 | Send Do Not Track | Off |
 | WebRTC IP handling | Default public interface only |
 | Location, camera, microphone, notification requests | Ask |

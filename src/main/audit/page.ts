@@ -201,9 +201,36 @@ async function run() {
   out.webrtc = await safe(() => webrtc(qs.get('stun') === '1'), 8000)
   const nav = performance.getEntriesByType('navigation')[0]
   out.protocol = nav ? nav.nextHopProtocol : ''
+  await show()
   await send()
   note('Done. Results were sent to Total Identity Manager on this computer. You can close this tab.')
   document.getElementById('geo').hidden = false
+}
+
+async function show() {
+  const meta = await (await fetch('/meta?token=' + encodeURIComponent(qs.get('token')))).json()
+  const n = out.navigator || {}, s = out.screen || {}, gl = (out.webgl && (out.webgl.webgl || out.webgl.webgl2)) || {}
+  const rtc = (out.webrtc && out.webrtc.candidates) || []
+  const exposed = rtc.filter((c) => !String(c.address).endsWith('.local')).map((c) => c.address)
+  const rows = [
+    ['User-Agent', n.userAgent], ['Platform', n.platform], ['Screen resolution', s.width + 'x' + s.height],
+    ['Timezone', out.intl.timeZone], ['Language', n.language], ['Hardware concurrency', n.hardwareConcurrency],
+    ['Device memory (GB)', n.deviceMemory], ['WebGL', (gl.unmaskedRenderer || gl.renderer || 'Unavailable')],
+    ['Canvas', out.canvas && out.canvas.hash ? 'hash ' + out.canvas.hash : 'Unavailable'],
+    ['AudioContext', out.audio && out.audio.supported ? 'Available' : 'Unavailable'],
+    ['WebRTC exposure', exposed.length ? exposed.join(', ') : 'No address exposed'],
+    ['Geolocation permission', out.permissions && out.permissions.geolocation]
+  ]
+  const table = document.getElementById('results')
+  const add = (cells, tag) => {
+    const tr = table.insertRow()
+    for (const value of cells) { const c = document.createElement(tag); c.textContent = value === undefined ? 'Not exposed' : String(value); tr.appendChild(c) }
+  }
+  add(['Signal', 'Actual', 'Simulated by profile'], 'th')
+  for (const [name, value] of rows) {
+    const real = meta.simulated[name]
+    add(real === undefined ? [name, value, '-'] : [name, real, value], 'td')
+  }
 }
 
 async function send() {
@@ -224,9 +251,10 @@ export const AUDIT_SCRIPT = SCRIPT
 export const AUDIT_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>Total Identity Manager - Browser audit</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{background:#0b1020;color:#e5e7eb;font:15px system-ui;padding:40px;max-width:640px;margin:auto}button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}</style>
+<style>body{background:#0b1020;color:#e5e7eb;font:15px system-ui;padding:40px;max-width:880px;margin:auto}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #334155;padding:4px 8px;text-align:left;overflow-wrap:anywhere;vertical-align:top}button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}</style>
 </head><body><h1>Browser fingerprint audit</h1>
 <p>This page is served only from your own computer (127.0.0.1). It reads what any website could read and sends it to the desktop app.</p>
 <p id="log">Starting...</p>
+<table id="results"></table>
 <button id="geo" hidden>Also share this browser's location with the audit</button>
 <script src="/audit.js"></script></body></html>`

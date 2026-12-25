@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CLASSIFICATION_LABELS, type Classification, type PrivacyStatus, type Signal, type Summary } from '../../../shared/types'
+import { NewProfileDialog, ProfileList } from './Profiles'
 import { Donut, EXPOSURE_COLORS, Page, tim, when, type Ui } from '../lib'
 
 const CLASS_HEX: Record<Classification, string> = {
@@ -25,6 +26,8 @@ function Facts({ title, rows }: { title: string; rows: [string, Signal | undefin
 
 export function Dashboard({ ui, summary }: { ui: Ui; summary: Summary | null }) {
   const [privacy, setPrivacy] = useState<PrivacyStatus | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [version, setVersion] = useState(0)
   useEffect(() => {
     void tim.privacyStatus().then(setPrivacy).catch(() => {})
   }, [])
@@ -39,7 +42,13 @@ export function Dashboard({ ui, summary }: { ui: Ui; summary: Summary | null }) 
   ]
   return (
     <Page title="Dashboard" subtitle={`Last system scan: ${when(summary?.scannedAt)}`}
-      actions={<button className="btn btn-primary" disabled={!!ui.busy} onClick={() => ui.run('System scan', () => tim.scan(), (r) => r.errors.length ? `Scan finished with problems: ${r.errors.join('; ')}` : `Scan finished: ${r.signals.length} signals.`)}>Scan this computer</button>}>
+      actions={<>
+        <button className="btn btn-primary !px-5 !py-2 text-base font-semibold" onClick={() => setCreating(true)}>+ New Clean Profile</button>
+        <button className="btn" disabled={!!ui.busy} onClick={() => ui.run('System scan', () => tim.scan(), (r) => r.errors.length ? `Scan finished with problems: ${r.errors.join('; ')}` : `Scan finished: ${r.signals.length} signals.`)}>Scan this computer</button>
+      </>}>
+      {creating && <NewProfileDialog ui={ui} close={() => setCreating(false)} created={() => setVersion((v) => v + 1)} />}
+      <h2 className="font-medium text-white">Browser profiles</h2>
+      <ProfileList ui={ui} version={version} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map(([label, value]) => (
           <div key={label} className="card"><div className="text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold text-white">{value}</div></div>

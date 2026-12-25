@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { DEFAULT_ENV_CONFIG, type EnvConfig, type Environment } from '../../../shared/types'
-import { Page, tim, when, type Ui } from '../lib'
+import { useState, type ReactNode } from 'react'
+import { DEFAULT_ENV_CONFIG, type EnvConfig } from '../../../shared/types'
+import { Page, tim, type Ui } from '../lib'
+import { DataPicker, ProfileList } from './Profiles'
 
 interface Draft {
   id: string | null
@@ -17,7 +18,7 @@ const Field = ({ label, children }: { label: string; children: ReactNode }) => (
 function Editor({ draft, setDraft, save, busy }: { draft: Draft; setDraft: (d: Draft | null) => void; save: () => void; busy: boolean }) {
   const c = draft.config
   const set = <K extends keyof EnvConfig>(k: K, v: EnvConfig[K]) => setDraft({ ...draft, config: { ...c, [k]: v } })
-  const check = (k: 'blockThirdPartyCookies' | 'clearCookiesOnExit' | 'doNotTrack', label: string) => (
+  const check = (k: 'blockThirdPartyCookies' | 'blockAdTracking' | 'doNotTrack', label: string) => (
     <label className="flex items-center gap-2"><input type="checkbox" checked={c[k]} onChange={(e) => set(k, e.target.checked)} />{label}</label>
   )
   const select = <K extends keyof EnvConfig>(k: K, label: string, options: [string, string][]) => (
@@ -41,9 +42,10 @@ function Editor({ draft, setDraft, save, busy }: { draft: Draft; setDraft: (d: D
       </div>
       <div className="flex flex-wrap gap-5">
         {check('blockThirdPartyCookies', 'Block third-party cookies')}
-        {check('clearCookiesOnExit', 'Clear cookies and site data on exit')}
+        {check('blockAdTracking', 'Turn off ad tracking APIs (Chrome)')}
         {check('doNotTrack', 'Send Do Not Track')}
       </div>
+      <fieldset><legend className="mb-1 text-slate-300">Clear on exit</legend><DataPicker value={c.clearOnExit} onChange={(v) => set('clearOnExit', v)} /></fieldset>
       <div className="grid gap-3 md:grid-cols-4">
         {select('geolocationPermission', 'Location requests', ask)}
         {select('cameraPermission', 'Camera requests', ask)}
@@ -81,63 +83,24 @@ function Editor({ draft, setDraft, save, busy }: { draft: Draft; setDraft: (d: D
 }
 
 export function Environments({ ui }: { ui: Ui }) {
-  const [envs, setEnvs] = useState<Environment[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [active, setActive] = useState('')
-  const load = useCallback(() => tim.envList().then(setEnvs), [])
-  useEffect(() => {
-    void load()
-    const timer = setInterval(() => void load(), 4000)
-    return () => clearInterval(timer)
-  }, [load])
-
-  const act = (label: string, task: () => Promise<unknown>, done: string) =>
-    ui.run(label, async () => {
-      const r = await task()
-      await load()
-      return r
-    }, (r) => (r === false ? undefined : done))
+  const [version, setVersion] = useState(0)
 
   const save = () => {
     const d = draft!
-    void ui.run('Save environment', async () => {
+    void ui.run('Save profile', async () => {
       if (d.id) await tim.envUpdate(d.id, d.name, d.config, d.password || undefined)
       else await tim.envCreate(d.name, d.config, d.password || undefined)
       setDraft(null)
-      await load()
-    }, () => 'Environment saved. Settings apply at its next launch.')
+      setVersion((v) => v + 1)
+    }, () => 'Profile saved. Settings apply at its next launch.')
   }
 
   return (
-    <Page title="Environment Manager" subtitle="Each environment has its own profile folder: cookies, cache, local storage, IndexedDB, service workers, history and permissions are never shared."
+    <Page title="Environment Manager" subtitle="Each profile has its own folder: cookies, cache, local storage, IndexedDB, service workers, history, downloads and permissions are never shared."
       actions={<button className="btn btn-primary" onClick={() => setDraft({ id: null, name: '', config: { ...DEFAULT_ENV_CONFIG }, password: '', hasPassword: false })}>Create environment</button>}>
       {draft && <Editor draft={draft} setDraft={setDraft} save={save} busy={!!ui.busy} />}
-      {envs.length === 0 && !draft && <div className="card text-slate-400">No environments yet.</div>}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {envs.map((e) => (
-          <article key={e.id} className={`card space-y-3 ${active === e.id ? '!border-blue-600' : ''}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-medium text-white">{e.name}</h3>
-                <p className="font-mono text-xs text-slate-500">{e.id}</p>
-              </div>
-              <span className={`chip ${e.running ? 'border-emerald-800 text-emerald-300' : 'border-slate-700 text-slate-400'}`}>{e.running ? 'Running' : 'Stopped'}</span>
-            </div>
-            <p className="text-slate-400">
-              {e.config.channel === 'chrome' ? 'Chrome' : 'Edge'} · {(e.sizeBytes / 1024 / 1024).toFixed(1)} MB · last launched {when(e.lastLaunchedAt)}<br />
-              Cookies: {e.config.blockThirdPartyCookies ? 'third-party blocked' : 'all allowed'} · WebRTC: {e.config.webrtcPolicy.replaceAll('_', ' ')}
-              {e.config.proxyServer && ` · proxy ${e.config.proxyServer}`}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button className="btn btn-primary" disabled={!!ui.busy} onClick={() => { setActive(e.id); void act('Launch', () => tim.envLaunch(e.id), e.running ? `Switched to ${e.name}.` : `${e.name} launched.`) }}>{e.running ? 'Switch to' : 'Launch'}</button>
-              <button className="btn" disabled={!!ui.busy || !e.running} onClick={() => act('Close', () => tim.envClose(e.id), `${e.name} closed.`)}>Close</button>
-              <button className="btn" disabled={!!ui.busy} onClick={() => setDraft({ id: e.id, name: e.name, config: e.config, password: '', hasPassword: e.hasProxyPassword })}>Configure</button>
-              <button className="btn" disabled={!!ui.busy || e.running} onClick={() => act('Reset', () => tim.envReset(e.id), `${e.name} was reset.`)}>Reset</button>
-              <button className="btn btn-danger" disabled={!!ui.busy || e.running} onClick={() => act('Delete', () => tim.envDelete(e.id), `${e.name} was deleted.`)}>Delete</button>
-            </div>
-          </article>
-        ))}
-      </div>
+      <ProfileList ui={ui} version={version} configure={(e) => setDraft({ id: e.id, name: e.name, config: e.config, password: '', hasPassword: e.hasProxyPassword })} />
     </Page>
   )
 }

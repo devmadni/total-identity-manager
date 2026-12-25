@@ -1,7 +1,7 @@
 /** Application service layer. Has no Electron dependency so it can be tested directly. */
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_ENV_CONFIG, type Api, type Category, type Environment, type Settings, type Signal, type SnapshotMeta } from '../shared/types'
+import { DEFAULT_ENV_CONFIG, type Api, type Category, type DataType, type EnvConfig, type Environment, type Settings, type Signal, type SnapshotMeta } from '../shared/types'
 import { mapAudit } from './audit/map'
 import { startAudit } from './audit/server'
 import { scanSystem } from './collectors'
@@ -13,6 +13,18 @@ import { measureProtocol, publicNetwork } from './external'
 import { privacyStatus, vpnToggle } from './privacy'
 import { buildReport, diffSignals, toCsv, toHtml } from './report'
 import { Store, type Cipher } from './store/db'
+
+/** Rows of the privacy test page that a profile overrides, with the value this computer would otherwise report. */
+function simulatedRows(c: EnvConfig): Record<string, string> {
+  const system = Intl.DateTimeFormat().resolvedOptions()
+  const hidden = 'Not measured while overridden'
+  return {
+    ...(c.simUserAgent && { 'User-Agent': hidden }),
+    ...(c.simViewport && { 'Screen resolution': hidden }),
+    ...(c.simTimezone && { Timezone: system.timeZone }),
+    ...(c.simLocale && { Language: `${system.locale} (system locale)` })
+  }
+}
 
 interface Current {
   signals: Signal[]
@@ -88,7 +100,8 @@ export class Core {
   private async audit(envId: string | null | 'default'): Promise<Signal[]> {
     let env: Environment | null = null
     let tempId: string | null = null
-    const session = await startAudit({ stun: this.settings().allowExternalLookups })
+    const overridden = envId && envId !== 'default' ? simulatedRows((await this.envs.get(envId)).config) : {}
+    const session = await startAudit({ stun: this.settings().allowExternalLookups, simulated: overridden })
     try {
       let target: string
       if (envId === 'default') {
@@ -168,6 +181,22 @@ export class Core {
         await this.envs.launch(id)
         envLog('Environment launched', await this.envs.get(id))
       },
+      envDuplicate: async (id) => {
+        const e = await this.envs.duplicate(id)
+        envLog('Profile configuration duplicated', e)
+        return e
+      },
+      envSiteData: (id) => this.envs.siteData(id),
+      envRemoveCookies: async (id, host) => {
+        const data = await this.envs.removeCookies(id, host)
+        this.store.log('info', 'Cookies removed', `${host} in ${id}`)
+        return data
+      },
+      envRemovePermission: async (id, type, site) => {
+        const data = await this.envs.removePermission(id, type, site)
+        this.store.log('info', 'Permission removed', `${type} for ${site} in ${id}`)
+        return data
+      },
       envClose: async (id) => {
         await this.envs.close(id)
         envLog('Environment closed', await this.envs.get(id))
@@ -187,9 +216,9 @@ export class Core {
     }
   }
 
-  async resetEnvironment(id: string): Promise<void> {
-    await this.envs.reset(id)
-    this.store.log('info', 'Environment reset', id)
+  async resetEnvironment(id: string, types: DataType[]): Promise<void> {
+    await this.envs.reset(id, types)
+    this.store.log('info', 'Profile data cleared', `${id}: ${types.join(', ')}`)
   }
 
   async deleteEnvironment(id: string): Promise<void> {

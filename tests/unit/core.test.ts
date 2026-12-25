@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { startAudit } from '../../src/main/audit/server'
 import { mapHardware } from '../../src/main/collectors/hardware'
 import { isPrivateAddress, mapLocation, mapNetwork, mapWifi, parseNetsh } from '../../src/main/collectors/network'
 import { mergeSignals, sig } from '../../src/main/collectors/signal'
+import { findData, readSiteData, removeCookies, clearData } from '../../src/main/env/data'
 import { EnvironmentManager } from '../../src/main/env/manager'
 import { applyLocalState, applyPreferences, needsAutomation, sanitizeConfig } from '../../src/main/env/prefs'
 import { buildReport, diffSignals, redact, toCsv, toHtml } from '../../src/main/report'
@@ -114,6 +115,39 @@ describe('storage and environments', () => {
     expect(() => envs.profileDir('..\\..\\Windows')).toThrow()
     await envs.remove(a.id)
     expect((await envs.list()).map((e) => e.name)).toEqual(['B'])
+  })
+})
+
+describe('clean profiles', () => {
+  it('starts empty, duplicates settings without data, and clears only what is selected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tim-prof-'))
+    const store = new Store(join(dir, 'db.sqlite'), cipher)
+    try {
+      const envs = new EnvironmentManager(join(dir, 'envs'), store, cipher)
+      const a = await envs.create('A', { ...DEFAULT_ENV_CONFIG, doNotTrack: true })
+      expect(findData(a.dir)).toEqual([])
+      mkdirSync(join(a.dir, 'Default', 'Network'), { recursive: true })
+      mkdirSync(join(a.dir, 'Default', 'Local Storage'), { recursive: true })
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const db = new DatabaseSync(join(a.dir, 'Default', 'Network', 'Cookies'))
+      db.exec("CREATE TABLE cookies (host_key TEXT); INSERT INTO cookies VALUES ('a.test'), ('b.test')")
+      db.close()
+
+      const copy = await envs.duplicate(a.id)
+      expect(copy.config.doNotTrack).toBe(true)
+      expect(findData(copy.dir)).toEqual([])
+
+      removeCookies(a.dir, 'a.test')
+      expect((await readSiteData(a.dir)).cookies).toEqual([{ host: 'b.test', count: 1 }])
+      await clearData(a.dir, ['cookies'])
+      expect(findData(a.dir)).toEqual(['Default/Local Storage'])
+      await envs.reset(a.id)
+      expect(findData(a.dir)).toEqual([])
+      await expect(envs.reset(a.id, [])).rejects.toThrow()
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 
