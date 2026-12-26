@@ -23,9 +23,9 @@ $tz = Get-TimeZone
 [ordered]@{
   caption = $os.Caption; version = $os.Version; build = $os.BuildNumber; ubr = $cv.UBR
   displayVersion = $cv.DisplayVersion; edition = $cv.EditionID; arch = $os.OSArchitecture
-  installDate = if ($os.InstallDate) { $os.InstallDate.ToString('yyyy-MM-dd HH:mm') }
-  lastBoot = if ($os.LastBootUpTime) { $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm') }
-  uptimeHours = if ($os.LastBootUpTime) { [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1) }
+  installDate = if ($os.InstallDate) { $os.InstallDate.ToString('yyyy-MM-dd HH:mm') };
+  lastBoot = if ($os.LastBootUpTime) { $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm') };
+  uptimeHours = if ($os.LastBootUpTime) { [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1) };
   productId = $cv.ProductId
   machineGuid = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography').MachineGuid
   computerName = $env:COMPUTERNAME; userName = $env:USERNAME
